@@ -1,0 +1,60 @@
+{
+  "name": "nortix-talk",
+  "productName": "Nortix Talk+",
+  "version": "3.0.21",
+  "description": "Nortix Talk+ desktop client (end-to-end encrypted)",
+  "author": "Nortix <swoon754@gmail.com>",
+  "homepage": "https://maksnortix.bond",
+  "license": "GPL-3.0-only",
+  "main": "src/main.js",
+  "build": {
+    "appId": "app.nortix.talk",
+    "productName": "Nortix Talk+",
+    "copyright": "© Nortix",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "build/icon.ico",
+      "executableName": "NortixTalkPlus",
+      "signAndEditExecutable": false
+    },
+    "afterPack": "./afterPack.js",
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nortix Talk+",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "language": "1058",
+      "installerLanguages": [
+        "uk_UA",
+        "en_US"
+      ]
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "resedit": "^2.0.3"
+  },
+  "linux": {
+    "target": [
+      "deb"
+    ],
+    "category": "Network",
+    "icon": "build/icon.png",
+    "artifactName": "nortix-talk-plus_${version}_${arch}.${ext}"
+  }
+}

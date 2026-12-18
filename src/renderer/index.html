@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; font-src 'self'; media-src 'self' data: blob: http://127.0.0.1:*; connect-src 'self' data: blob: http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+  <title>Nortix Talk+</title>
+  <link rel="stylesheet" href="style.css?v=307">
+</head>
+<body>
+  <!-- Sign in: 1 e-mail · 2 password · 3 first code · 4 account · 5 final code · then the main screen -->
+  <section id="s-login" class="screen center hidden">
+    <form id="auth" class="auth" autocomplete="off" novalidate>
+      <div class="brand">Nortix Talk+</div>
+      <div class="steps" id="auth-steps" aria-hidden="true"></div>
+      <p class="sub" id="auth-sub"></p>
+      <div id="auth-body"></div>
+      <p class="status" id="auth-status" role="status" aria-live="polite"></p>
+      <button class="btn fill" type="submit" id="auth-main"></button>
+      <div id="auth-extra"></div>
+      <button class="btn ring" type="button" id="auth-back"></button>
+    </form>
+  </section>
+
+  <!-- Main application screen -->
+  <section id="s-main" class="screen hidden">
+    <!-- Left / Home column (matches Android MainActivity) -->
+    <aside id="side">
+      <div class="home-header">
+        <div class="home-spacer" aria-hidden="true"></div>
+        <div class="home-title-box">
+          <div class="home-brand" id="brand-title">Nortix Talk+</div>
+          <div class="home-sub"><span id="me-name"></span><span id="me-verified" class="verified-badge hidden" title="Verified"></span><span id="dot" class="dot" title=""></span></div>
+        </div>
+        <button type="button" class="gear-btn" id="btn-search-top" title="Пошук" aria-label="Пошук">
+          <!-- StrelaTech search.svg -->
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Telegram-style GeoIP login alert banner -->
+      <div id="login-banner" class="login-banner hidden"></div>
+
+      <!-- Collapsible Search bar (toggled by top-right magnifying glass) -->
+      <div class="search-wrap hidden" id="search-wrap">
+        <input id="in-search" class="search-pill" type="text" spellcheck="false" autocomplete="off" placeholder="Пошук: текст, слова, @нік або ID">
+        <button type="button" class="search-clear hidden" id="btn-search-clear" title="Очистити">✕</button>
+      </div>
+
+      <!-- Chat list -->
+      <ul id="chat-list"></ul>
+
+      <!-- Floating + action button (StrelaTech plus.svg) -->
+      <button type="button" class="fab-plus" id="btn-fab" title="+" aria-label="+">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="12" y1="5" x2="12" y2="19"/>
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+      </button>
+      <!-- Persistent bottom navigation (matches Android 2.2.23 NavBar) -->
+      <nav class="bottom-nav" id="bottom-nav">
+        <button type="button" class="bn-item active" data-nav="chats">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span id="bn-chats">Чати</span>
+        </button>
+        <button type="button" class="bn-item" data-nav="contacts">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>
+          <span id="bn-contacts">Контакти</span>
+        </button>
+        <button type="button" class="bn-item" data-nav="stories">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span id="bn-stories">Історії</span>
+        </button>
+        <button type="button" class="bn-item" data-nav="settings">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span id="bn-settings">Налаштування</span>
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Right pane: Active Chat, Settings/Subpages, or Pending Device Approval -->
+    <main id="pane">
+      <div id="empty" class="center muted hidden"></div>
+
+      <!-- Linked computer waiting for approval on the phone -->
+      <div id="approve" class="center hidden">
+        <div class="approve">
+          <div class="spinner" aria-hidden="true"></div>
+          <h2 id="approve-title"></h2>
+          <ol id="approve-steps"></ol>
+          <p class="muted small" id="approve-note"></p>
+          <p class="error" id="approve-err"></p>
+          <button class="btn ring" type="button" id="btn-approve-cancel"></button>
+        </div>
+      </div>
+
+      <!-- Subpage view (Settings, Appearance, Privacy, FAQ, Public search, Find by ID, Contacts, Group Manage, etc.) -->
+      <div id="page" class="hidden">
+        <header class="page-header">
+          <button type="button" class="bare-icon" id="btn-page-back" aria-label="Назад">
+            <!-- StrelaTech arrow-left.svg -->
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="19" y1="12" x2="5" y2="12"/>
+              <polyline points="12 19 5 12 12 5"/>
+            </svg>
+          </button>
+          <h1 id="page-title"></h1>
+          <div id="page-actions"></div>
+        </header>
+        <div id="page-body" class="page-body"></div>
+      </div>
+
+      <!-- Chat view (matches Android ChatActivity) -->
+      <div id="chat" class="hidden">
+        <header id="chat-header">
+          <button type="button" class="bare-icon" id="btn-chat-back" aria-label="Назад">
+            <!-- StrelaTech arrow-left.svg -->
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="19" y1="12" x2="5" y2="12"/>
+              <polyline points="12 19 5 12 12 5"/>
+            </svg>
+          </button>
+          <div class="chat-av-wrap" id="chat-av"></div>
+          <div class="chat-head-info" id="chat-head-info">
+            <div class="chat-title-row">
+              <span id="chat-name"></span>
+              <span id="chat-verified" class="verified-badge hidden" title="Verified"></span>
+            </div>
+            <div id="chat-sub" class="chat-sub hidden"></div>
+          </div>
+          <div class="chat-head-btns">
+            <button type="button" class="bare-icon hidden" id="btn-call-vid" title="Відеодзвінок">
+              <!-- StrelaTech video.svg -->
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="1" y="5" width="15" height="14" rx="2"/>
+                <polygon points="16 10 23 7 23 17 16 14"/>
+              </svg>
+            </button>
+            <button type="button" class="bare-icon hidden" id="btn-call-aud" title="Подзвонити">
+              <!-- StrelaTech phone.svg -->
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>
+              </svg>
+            </button>
+            <button type="button" class="bare-icon" id="btn-chat-more" title="Меню">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+                <circle cx="12" cy="5" r="1.75"/>
+                <circle cx="12" cy="12" r="1.75"/>
+                <circle cx="12" cy="19" r="1.75"/>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Pinned message bar (Telegram style) -->
+        <div id="pin-bar" class="pin-bar hidden">
+          <div class="pin-bar-stripe"></div>
+          <div class="pin-bar-body">
+            <div class="pin-bar-title" id="pin-bar-title"></div>
+            <div class="pin-bar-prev" id="pin-bar-prev"></div>
+          </div>
+          <button type="button" class="bare-icon" id="btn-pin-clear" title="Відкріпити">
+            <!-- StrelaTech close.svg -->
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Chat wallpaper + messages -->
+        <div id="msgs-wrap">
+          <div id="wall-dim"></div>
+          <div id="msgs"></div>
+
+          <!-- Floating vertical attachment buttons above the + button -->
+          <div id="attach-pop" class="attach-pop hidden">
+            <button type="button" class="att-circle" id="att-file" title="Файл">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+              </svg><span>Файл</span>
+            </button>
+            <button type="button" class="att-circle" id="att-img" title="Галерея">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <path d="M21 15l-5-5L5 21"/>
+              </svg><span>Галерея</span>
+            </button>
+            <button type="button" class="att-circle" id="att-cam" title="Камера">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg><span>Камера</span>
+            </button>
+            <button type="button" class="att-circle" id="att-poll" title="Опитування">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+                <circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>
+              </svg><span>Опитування</span>
+            </button>
+          </div>
+        <!-- Reply / Edit banner -->
+        <div id="reply-bar" class="reply-bar hidden">
+          <div class="reply-bar-text" id="reply-bar-text"></div>
+          <button type="button" class="bare-icon small" id="btn-reply-close">
+            <!-- StrelaTech close.svg -->
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Blocked user bar -->
+        <div id="blocked-bar" class="blocked-bar hidden"></div>
+
+        <!-- Bottom input bar -->
+        <form id="f-send" class="chat-bar">
+          <button type="button" class="circle-ring" id="btn-plus" title="+">
+            <!-- StrelaTech plus.svg -->
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+          </button>
+          <textarea id="in-msg" rows="1" placeholder="Повідомлення"></textarea>
+          <button type="submit" class="circle-fill" id="btn-action" title="Голосове повідомлення">
+            <!-- StrelaTech mic.svg -->
+            <svg id="ic-mic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="1" width="6" height="11" rx="3"/>
+              <path d="M5 10a7 7 0 0 0 14 0"/>
+              <line x1="12" y1="19" x2="12" y2="22"/>
+            </svg>
+            <!-- StrelaTech send.svg -->
+            <svg id="ic-send" class="hidden" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="22" y1="2" x2="11" y2="13"/>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
+          </button>
+        </form>
+        <p class="error pad hidden" id="send-err"></p>
+      </div>
+    </main>
+  </section>
+
+  <!-- Fullscreen / Window Call Overlay (WebRTC Audio & Video) -->
+  <div id="call-overlay" class="call-overlay hidden">
+    <!-- Dedicated remote audio element: never hidden by display:none to guarantee voice playback -->
+    <audio id="call-remote-aud" autoplay playsinline></audio>
+    <div id="call-view" class="call-view">
+      <div class="call-top-bar">
+        <button type="button" class="call-mini-btn" id="call-btn-mini" title="Згорнути">
+          <!-- StrelaTech resize.svg -->
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"/>
+            <polyline points="9 21 3 21 3 15"/>
+            <line x1="21" y1="3" x2="14" y2="10"/>
+            <line x1="3" y1="21" x2="10" y2="14"/>
+          </svg>
+        </button>
+        <div class="call-title-box">
+          <button type="button" class="call-enc-btn" id="call-enc-btn">🔒 Перевірити шифрування розмови</button>
+          <div class="call-peer-name" id="call-peer-name">Контакт</div>
+          <div class="call-status" id="call-status">З'єднання…</div>
+          <div class="call-quality" id="call-quality"></div>
+        </div>
+        <div style="width: 40px;"></div>
+      </div>
+
+      <!-- Center content for Audio or Video -->
+      <div class="call-center" id="call-center">
+        <!-- Audio call big avatar & pulse -->
+        <div class="call-avatar-wrap" id="call-avatar-wrap">
+          <div class="call-pulse"></div>
+          <div class="call-avatar" id="call-avatar"></div>
+        </div>
+
+        <!-- Video streams (hidden for audio-only calls) -->
+        <div class="call-videos hidden" id="call-videos">
+          <video id="call-remote-vid" class="call-remote-vid" autoplay playsinline></video>
+          <video id="call-local-vid" class="call-local-vid" autoplay playsinline muted></video>
+        </div>
+      </div>
+
+      <!-- Bottom Controls -->
+      <!-- 1. Outgoing / Active Call Controls -->
+      <div class="call-controls" id="call-active-controls">
+        <button type="button" class="call-ctrl-btn" id="call-btn-mute" title="Мікрофон">
+          <!-- StrelaTech mic.svg -->
+          <svg id="call-ic-mic" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="1" width="6" height="11" rx="3"/>
+            <path d="M5 10a7 7 0 0 0 14 0"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+          </svg>
+          <svg id="call-ic-mic-off" class="hidden" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="1" width="6" height="11" rx="3"/>
+            <path d="M5 10a7 7 0 0 0 14 0"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+            <line x1="2" y1="2" x2="22" y2="22"/>
+          </svg>
+        </button>
+
+        <button type="button" class="call-ctrl-btn" id="call-btn-cam" title="Камера">
+          <!-- StrelaTech video.svg -->
+          <svg id="call-ic-cam" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="1" y="5" width="15" height="14" rx="2"/>
+            <polygon points="16 10 23 7 23 17 16 14"/>
+          </svg>
+          <svg id="call-ic-cam-off" class="hidden" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="1" y="5" width="15" height="14" rx="2"/>
+            <polygon points="16 10 23 7 23 17 16 14"/>
+            <line x1="2" y1="2" x2="22" y2="22"/>
+          </svg>
+        </button>
+
+        <button type="button" class="call-ctrl-btn" id="call-btn-flip" title="Обернути / перемкнути камеру">
+          <!-- StrelaTech refresh.svg -->
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="1 4 1 10 7 10"/>
+            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+          </svg>
+        </button>
+
+        <button type="button" class="call-ctrl-btn active" id="call-btn-spk" title="Динамік: Гучно">
+          <!-- Loud speaker -->
+          <svg id="call-ic-spk-loud" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <!-- Quiet speaker -->
+          <svg id="call-ic-spk-quiet" class="hidden" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          </svg>
+          <!-- Muted speaker -->
+          <svg id="call-ic-spk-off" class="hidden" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
+          </svg>
+        </button>
+
+        <button type="button" class="call-ctrl-btn red" id="call-btn-hangup" title="Завершити">
+          <!-- StrelaTech phone.svg rotated 135deg -->
+          <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="transform: rotate(135deg);">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- 2. Incoming Call Controls -->
+      <div class="call-controls hidden" id="call-incoming-controls">
+        <button type="button" class="call-ctrl-btn red" id="call-btn-decline" title="Відхилити">
+          <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="transform: rotate(135deg);">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>
+          </svg>
+        </button>
+        <button type="button" class="call-ctrl-btn green" id="call-btn-accept" title="Відповісти">
+          <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal overlay container for Android-style dialogs & menus -->
+  <div id="modal-overlay" class="modal-overlay hidden">
+    <div id="modal-box" class="modal-box"></div>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="icons.js?v=307"></script>
+  <script src="emoji-data.js?v=307"></script>
+  <script src="i18n.js?v=307"></script>
+  <script src="photo_editor.js?v=307"></script>
+  <script src="app.js?v=307"></script>
+</body>
+</html>
