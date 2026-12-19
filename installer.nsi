@@ -22,7 +22,7 @@ RequestExecutionLevel user
 !define APPNAME   "Nortix Talk+"
 !define APPID     "app.nortix.talk"
 !define EXENAME   "NortixTalkPlus.exe"
-!define VERSION   "3.0.21"
+!define VERSION   "3.0.22"
 !define UNKEY     "Software\Microsoft\Windows\CurrentVersion\Uninstall\NortixTalkPlus"
 
 Name "${APPNAME}"

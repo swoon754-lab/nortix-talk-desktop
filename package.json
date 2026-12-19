@@ -1,11 +1,11 @@
 {
   "name": "nortix-talk",
   "productName": "Nortix Talk+",
-  "version": "3.0.21",
+  "version": "3.0.22",
   "description": "Nortix Talk+ desktop client (end-to-end encrypted)",
   "author": "Nortix <swoon754@gmail.com>",
-  "homepage": "https://maksnortix.bond",
-  "license": "GPL-3.0-only",
+  "homepage": "https://nortix.app",
+  "license": "UNLICENSED",
   "main": "src/main.js",
   "build": {
     "appId": "app.nortix.talk",
