@@ -9,6 +9,7 @@ const zlib = require('zlib');
 const C = require('./crypto');
 const { Store, SAVED, OFFICIAL } = require('./store');
 const { Sessions } = require('./sessions');
+const Recovery = require('./recovery');
 const { Conn, rpc, rpcAs } = require('./conn');
 const { LanMesh } = require('./lan');
 
@@ -24,7 +25,7 @@ const fail = (code) => Object.assign(new Error(code || 'error'), { code: code ||
 class Engine extends EventEmitter {
   /** store: Store (loaded); server: { host, port, pin }; deviceName: shown on the phone (set automatically, never asked) */
   constructor(store, server, deviceName) {
-    super(); this.st = store; this.server = server; this.conn = null; this.lan = null; this.pendingLogin = null;
+    super(); this.st = store; this.server = server; this.conn = null; this.lan = null; this.pendingLogin = null; this.pendingRecovery = null; this.pendingReg = null;
     this.devCache = new Map(); this.lanDevs = new Map(); this.lanPeers = new Set(); this.syncSeen = new Set();
     this.sessions = null; this.pollTimer = null; this.purgeTimer = null; this.deviceName = String(deviceName || 'Desktop').slice(0, 80);
     this.asm = new Map(); this.asmT = new Map(); this.doneCid = new Set();
@@ -50,6 +51,15 @@ class Engine extends EventEmitter {
   //  e-mail + password -> 5 final code (log2 "link" for the existing account / reg2 for a new one) -> 6 main screen.
   //  No e-mail account yet (log1 = nouser): step 3 is skipped, step 4 only offers the new account.
   static validEmail(email) { return EMAIL_RE.test(String(email || '').trim().toLowerCase()); }
+
+  /** Ask the server which sign-in screen this e-mail needs: pass | phrase | new. No password is checked and no e-mail is sent. */
+  async loginInfo(email) {
+    email = String(email || '').trim().toLowerCase();
+    if (!Engine.validEmail(email)) throw fail('email');
+    const r = await rpc(this.server, { op: 'log_info', email });
+    if (!r || !r.ok) throw fail((r && r.err) || 'net');
+    return { email, state: r.state || 'pass' };
+  }
 
   /** step 2: password. -> { step: 'code1', hint } | { step: 'account', exists: false } */
   async loginPassword(email, password) {
@@ -133,8 +143,124 @@ class Engine extends EventEmitter {
 
   /** "Back" to the start / window closed during sign-in: forget everything, end the temporary session */
   async loginCancel() {
-    const p = this.pendingLogin; this.pendingLogin = null;
+    const p = this.pendingLogin; this.pendingLogin = null; this.pendingRecovery = null; this.pendingReg = null;
     if (p && p.tmp) { try { await rpcAs(this.server, p.tmp, { op: 'logout' }, 10000); } catch (e) { /* it expires on the server */ } }
+  }
+
+  // ------------------------------------------------------------------ recovery phrase sign-in / new phrase account
+  async recoveryLogin(email, phrase) {
+    await this.loginCancel();
+    email = String(email || '').trim().toLowerCase();
+    if (!Engine.validEmail(email)) throw fail('email');
+    const keys = Recovery.derive(phrase);
+    if (!keys.lookupHex || keys.lookupHex.length !== 64) throw fail('phrase_bad');
+    const r = await rpc(this.server, { op: 'rec_begin', lookup: keys.lookupHex, purpose: 'login' });
+    if (!r || !r.ok) throw fail((r && r.err) || 'net');
+    if (!r.blob || !r.flow || !r.nonce) throw fail('norec');
+    let blob, exp;
+    try {
+      blob = Buffer.from(r.blob, 'base64');
+      exp = Recovery.readBlob(blob, keys);
+    } catch (e) { throw fail('phrase_bad'); }
+    const p = this.pendingRecovery = { email, keys, flow: r.flow, nonce: r.nonce, id: exp.id, spPriv: exp.spPriv, exp, blob, version: r.version || 0 };
+    if (r.twofa === false) {
+      const fr = await rpc(this.server, { op: 'rec_finish', flow: r.flow, code: '', device: this.deviceName, sig: Recovery.finishSig(exp.spPriv, exp.id, r.nonce) });
+      if (!fr || !fr.ok) throw fail((fr && fr.err) || 'code');
+      return this._finishRecovery(fr);
+    }
+    return { step: 'reccode', hint: r.hint || '***' };
+  }
+
+  async recoveryCode(code) {
+    const p = this.pendingRecovery; if (!p) throw fail('flow');
+    code = String(code || '').replace(/[\s-]+/g, '');
+    if (!code) throw fail('code');
+    const r = await rpc(this.server, { op: 'rec_finish', flow: p.flow, code, device: this.deviceName, sig: Recovery.finishSig(p.spPriv, p.id, p.nonce) });
+    if (!r || !r.ok) throw fail((r && r.err) || 'code');
+    return this._finishRecovery(r);
+  }
+
+  _finishRecovery(r) {
+    const p = this.pendingRecovery; if (!p) throw fail('flow');
+    const exp = p.exp;
+    if (exp.nxdesk) {
+      const nx = exp.nxdesk;
+      for (const k of ['contacts', 'groups', 'chats', 'secretChats', 'stories', 'dir', 'people', 'kv', 'settings']) {
+        if (nx[k] && typeof nx[k] === 'object') this.d[k] = nx[k];
+      }
+      if (!this.d.chats || !Object.keys(this.d.chats).length) this.d.chats = {};
+      if (exp.nxdesk.deviceName && !this.deviceName) this.deviceName = exp.nxdesk.deviceName;
+    }
+    const id = r.id || exp.id;
+    const spPub = exp.spPub, spPriv = exp.spPriv, dhPub = exp.dhPub, dhPriv = exp.dhPriv, dt = exp.dt || Date.now();
+    this.d.account = { id, name: r.name || exp.name || '', email: p.email, token: r.token, asp: spPub, dh: dhPub, dt };
+    this.d.device = { did: id, sp: { pub: spPub, priv: spPriv }, dh: { pub: dhPub, priv: dhPriv }, dt, name: this.deviceName, cert: null, cts: 0, primary: true };
+    this.pendingLogin = null; this.pendingRecovery = null; this.pendingReg = null;
+    if (this.st._ensureFields) this.st._ensureFields();
+    this.sessions = null; this.st.flush();
+    this._initSessions(); this._connect();
+    return 'main';
+  }
+
+  /** Local preparation for a passwordless phrase account: identity keys + 12-word phrase (reg1 is sent only after the user confirms the phrase). */
+  async newAccountInit(email, name) {
+    await this.loginCancel();
+    email = String(email || '').trim().toLowerCase();
+    if (!Engine.validEmail(email)) throw fail('email');
+    const nm = String(name || email.slice(0, email.indexOf('@'))).trim().slice(0, 80) || 'Nortix';
+    const sp = C.genEc(), dh = C.genEc(); const id = C.idOf(sp.pub); const dt = Date.now();
+    const phrase = Recovery.generate(12);
+    const keys = Recovery.derive(phrase);
+    this.pendingReg = { email, name: nm, id, sp, dh, dt, phrase, keys };
+    return { phrase };
+  }
+  async newAccountSend() {
+    const p = this.pendingReg; if (!p) throw fail('flow');
+    const ts = Date.now();
+    const sig = C.b64(C.sign(p.sp.priv, C.u8(`nx-reg|${p.id}|${ts}`)));
+    const r = await rpc(this.server, {
+      op: 'reg1', email: p.email, id: p.id, sp: C.b64(p.sp.pub), dh: C.b64(p.dh.pub), dt: p.dt,
+      name: p.name, device: this.deviceName, ts, sig,
+    });
+    if (!r || !r.ok) throw fail((r && r.err) || 'net');
+    p.flow = r.flow; p.hint = r.hint || '';
+    return { hint: p.hint };
+  }
+  async newAccountCode2(code) {
+    const p = this.pendingReg; if (!p) throw fail('flow');
+    code = String(code || '').trim(); if (!/^\d{6}$/.test(code)) throw fail('code');
+    const r = await rpc(this.server, { op: 'reg2', flow: p.flow, code, device: this.deviceName });
+    if (!r || !r.ok) throw fail((r && r.err) || 'net');
+    const spPub = C.b64(p.sp.pub), spPriv = C.b64(p.sp.priv), dhPub = C.b64(p.dh.pub), dhPriv = C.b64(p.dh.priv);
+    const id = r.id || p.id;
+    this.d.account = { id, name: p.name, email: p.email, token: r.token, asp: spPub, dh: dhPub, dt: p.dt };
+    this.d.device = { did: id, sp: { pub: spPub, priv: spPriv }, dh: { pub: dhPub, priv: dhPriv }, dt: p.dt, name: this.deviceName, cert: null, cts: 0, primary: true };
+    this.pendingLogin = null; this.pendingReg = null;
+    let codes = [], recErr = null;
+    try {
+      const blob = Recovery.exportBlob(this.d, p.keys.encKey);
+      const req = Recovery.putRequest(spPriv, id, p.keys, blob, 1, Date.now(), false);
+      const pr = await rpcAs(this.server, r.token, req);
+      if (pr && pr.ok) { if (Array.isArray(pr.backup_codes)) codes = pr.backup_codes; }
+      else recErr = (pr && pr.err) || 'net';
+    } catch (e) { recErr = e.code || e.message || 'error'; }
+    if (this.st._ensureFields) this.st._ensureFields();
+    this.sessions = null; this.st.flush();
+    this._initSessions(); this._connect();
+    return { codes, recErr };
+  }
+
+  /** Existing primary account (made with a password before): add a recovery phrase and switch future sign-in to it. */
+  async createRecovery() {
+    if (!this.loggedIn()) throw fail('session');
+    if (!this.primary()) throw fail('onlyprimary');
+    const phrase = Recovery.generate(12);
+    const keys = Recovery.derive(phrase);
+    const blob = Recovery.exportBlob(this.d, keys.encKey);
+    const req = Recovery.putRequest(this.d.device.sp.priv, this.d.account.id, keys, blob, 1, Date.now(), false);
+    const r = await this.conn.call(req, 40000);
+    if (!r || !r.ok) throw fail((r && r.err) || 'net');
+    return { phrase, codes: Array.isArray(r.backup_codes) ? r.backup_codes : [] };
   }
   async _requestLink() {
     const dv = this.d.device;
@@ -369,7 +495,7 @@ class Engine extends EventEmitter {
     if (!this.loggedIn() || !this.linked()) return null;
     const a = this.d.account, dv = this.d.device;
     const pub = (this.d.settings.find_mode || 'all') !== 'nobody';
-    const h = {};
+    const h = { relay: !!(this.d.settings.mesh_relay) };
     if (this.primary()) {
       const b = {
         id: a.id,

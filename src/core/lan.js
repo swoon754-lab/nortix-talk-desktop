@@ -108,6 +108,11 @@ class LanMesh {
     return this.conns.size;
   }
 
+  _ttl(base) {
+    const r = this.engine && this.engine.d && this.engine.d.settings && this.engine.d.settings.mesh_relay;
+    return r ? 64 : base;
+  }
+
   _rememberSeen(id) {
     if (!id || this.seen.has(id)) return false;
     this.seen.add(id);
@@ -348,7 +353,7 @@ class LanMesh {
     if (!this.running || this.conns.size === 0) return false;
     const id = crypto.randomUUID();
     this._rememberSeen(id);
-    const line = JSON.stringify({ p: id, to, ttl: 8, b: wire });
+    const line = JSON.stringify({ p: id, to, ttl: this._ttl(8), b: wire });
     this._flood(line, null);
     return true;
   }
@@ -360,7 +365,7 @@ class LanMesh {
       if (!h) return;
       const id = crypto.randomUUID();
       this._rememberSeen(id);
-      const line = JSON.stringify({ p: id, to: '*', ttl: 4, hello: h });
+      const line = JSON.stringify({ p: id, to: '*', ttl: this._ttl(4), hello: h });
       if (targetEntry) {
         try { targetEntry.sock.write(line + '\n'); } catch (e) {}
       } else {
@@ -373,7 +378,7 @@ class LanMesh {
     if (!this.running || this.conns.size === 0) return;
     const id = crypto.randomUUID();
     this._rememberSeen(id);
-    const pkt = { p: id, to: '*', ttl: ci >= 0 ? 2 : 4, breq: bid, from: fromDid || '*' };
+    const pkt = { p: id, to: '*', ttl: this._ttl(ci >= 0 ? 2 : 4), breq: bid, from: fromDid || '*' };
     if (ci >= 0) pkt.ci = ci;
     this._flood(JSON.stringify(pkt), null);
   }
@@ -382,7 +387,7 @@ class LanMesh {
     if (!this.running || this.conns.size === 0) return;
     const id = crypto.randomUUID();
     this._rememberSeen(id);
-    const pkt = { p: id, to: to || '*', ttl: 4, bdat: bid, i, n, d: b64 };
+    const pkt = { p: id, to: to || '*', ttl: this._ttl(4), bdat: bid, i, n, d: b64 };
     if (ci >= 0) pkt.ci = ci;
     this._flood(JSON.stringify(pkt), null);
   }

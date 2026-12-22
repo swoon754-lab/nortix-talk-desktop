@@ -182,8 +182,8 @@ let searchFilter = '';
 let showArchived = false;
 
 // Sign In State Machine
-const STEPS = ['email', 'pass', 'code1', 'account', 'code2'];
-const A = { step: 'email', email: '', hint: '', exists: false, account: null, choice: 'existing', name: '', busy: false };
+const STEPS = ['email', 'pass', 'code1', 'account', 'code2', 'recover', 'reccode', 'new', 'newphrase', 'codes'];
+const A = { step: 'email', email: '', hint: '', exists: false, account: null, choice: 'existing', name: '', busy: false, phrase: '', newPhrase: '', codes: [], recNew: false };
 const F = {};
 
 // Voice Recorder State
@@ -322,6 +322,53 @@ function renderAuth() {
       });
       body.appendChild(F.code);
       break;
+    case 'recover':
+      sub = t('recoverInfo');
+      main = t('confirm');
+      F.phrase = el('textarea', 'field');
+      F.phrase.rows = 4;
+      F.phrase.spellcheck = false;
+      F.phrase.autocomplete = 'off';
+      F.phrase.placeholder = t('recoverPh');
+      F.phrase.value = A.phrase;
+      body.appendChild(F.phrase);
+      break;
+    case 'reccode':
+      sub = t('reccodeInfo', A.hint || A.email);
+      main = t('confirm');
+      F.code = el('input', 'field code');
+      F.code.type = 'text';
+      F.code.placeholder = t('reccodePh');
+      F.code.addEventListener('input', () => {
+        if (F.code.value.length >= 10 && !A.busy) $('#auth').requestSubmit();
+      });
+      body.appendChild(F.code);
+      break;
+    case 'new':
+      sub = t('newInfo');
+      main = t('create');
+      F.name = el('input', 'field');
+      F.name.type = 'text';
+      F.name.placeholder = t('namePh');
+      F.name.value = A.name || A.email.slice(0, A.email.indexOf('@'));
+      body.appendChild(F.name);
+      break;
+    case 'newphrase':
+      sub = t('newPhraseWarn');
+      main = t('recovery_saved');
+      const phraseCard = el('div', 'phrase-card');
+      phraseCard.style.cssText = 'background:#10231b;border:1px solid #1f6b47;border-radius:14px;padding:16px;color:#eafff2;font-size:19px;line-height:1.7;font-weight:700;word-spacing:6px;user-select:all;';
+      phraseCard.textContent = A.newPhrase || '';
+      body.appendChild(phraseCard);
+      break;
+    case 'codes':
+      sub = t('recovery_codes_warn');
+      main = t('recovery_done');
+      const codesWrap = el('div', 'phrase-card');
+      codesWrap.style.cssText = 'background:#10231b;border:1px solid #1f6b47;border-radius:14px;padding:14px;color:#eafff2;font-size:16px;line-height:1.8;';
+      for (const c of (A.codes || [])) codesWrap.appendChild(el('div', null, c));
+      body.appendChild(codesWrap);
+      break;
   }
   $('#auth-sub').textContent = sub;
   $('#auth-main').textContent = main;
@@ -390,8 +437,52 @@ async function onAuthSubmit() {
       const email = F.email.value.trim().toLowerCase();
       const r = await runAuth(() => window.nx.loginEmail(email));
       if (!r.ok) return failAuth(r.error);
-      A.email = r.data;
-      goAuth('pass');
+      A.email = r.data.email || email;
+      const state = r.data.state || 'pass';
+      if (state === 'phrase') { A.phrase = ''; goAuth('recover'); }
+      else if (state === 'new') { A.name = A.email.slice(0, A.email.indexOf('@')); goAuth('new'); }
+      else goAuth('pass');
+      return;
+    }
+    case 'recover': {
+      const phrase = F.phrase.value.trim().toLowerCase();
+      if (!phrase) return failAuth('phrase_bad');
+      const r = await runAuth(() => window.nx.recoveryLogin(A.email, phrase));
+      if (!r.ok) return failAuth(r.error);
+      A.phrase = phrase;
+      if (r.data && r.data.step === 'reccode') { A.hint = r.data.hint; goAuth('reccode'); }
+      else { resetAuth(); await refreshState(); }
+      return;
+    }
+    case 'reccode': {
+      const code = F.code.value.trim();
+      if (!code) return failAuth('code');
+      const r = await runAuth(() => window.nx.recoveryCode(code));
+      if (!r.ok) return failAuth(r.error);
+      resetAuth();
+      await refreshState();
+      return;
+    }
+    case 'new': {
+      const nm = F.name.value.trim();
+      const r = await runAuth(() => window.nx.newAccountInit(A.email, nm));
+      if (!r.ok) return failAuth(r.error);
+      A.name = nm;
+      A.newPhrase = r.data.phrase || '';
+      goAuth('newphrase');
+      return;
+    }
+    case 'newphrase': {
+      const r = await runAuth(() => window.nx.newAccountSend());
+      if (!r.ok) return failAuth(r.error);
+      A.hint = r.data.hint || '';
+      A.recNew = true;
+      goAuth('code2');
+      return;
+    }
+    case 'codes': {
+      resetAuth();
+      await refreshState();
       return;
     }
     case 'pass': {
@@ -439,6 +530,17 @@ async function onAuthSubmit() {
     case 'code2': {
       const code = F.code.value.trim();
       if (!/^\d{6}$/.test(code)) return failAuth('code');
+      if (A.recNew) {
+        const r = await runAuth(() => window.nx.newAccountCode(code));
+        if (!r.ok) return failAuth(r.error);
+        A.codes = (r.data && r.data.codes) || [];
+        A.recNew = false;
+        if (r.data && r.data.recErr) toast(errText(r.data.recErr));
+        if (A.codes.length) showRecoveryResult({ codes: A.codes });
+        resetAuth();
+        await refreshState();
+        return;
+      }
       const r = await runAuth(() => window.nx.loginCode2(code));
       if (!r.ok) return failAuth(r.error);
       resetAuth();
@@ -452,16 +554,24 @@ async function onAuthBack() {
   switch (A.step) {
     case 'pass': goAuth('email'); break;
     case 'code1': goAuth('pass'); break;
+    case 'recover':
+    case 'new':
+    case 'newphrase':
+      setAuthBusy(true);
+      await window.nx.loginCancel();
+      goAuth('email');
+      break;
+    case 'reccode': goAuth('recover'); break;
     case 'account':
     case 'code2':
       setAuthBusy(true);
       await window.nx.loginCancel();
-      goAuth('pass');
+      goAuth(A.recNew ? 'email' : 'pass');
       break;
   }
 }
 function resetAuth() {
-  Object.assign(A, { step: 'email', email: '', hint: '', exists: false, account: null, choice: 'existing', name: '', busy: false });
+  Object.assign(A, { step: 'email', email: '', hint: '', exists: false, account: null, choice: 'existing', name: '', busy: false, phrase: '', newPhrase: '', codes: [], recNew: false });
 }
 
 // ---------------- Look & Themes ----------------
@@ -2901,6 +3011,19 @@ function openSettingsPage() {
     helpCard.appendChild(makeIcRow('heart', t('donate'), openDonateModal));
     body.appendChild(helpCard);
 
+    // Recovery phrase (Signal-style passwordless sign-in)
+    if (st && st.primary) {
+      const recCard = el('div', 'nx-card');
+      recCard.appendChild(makeIcRow('shield', t('recovery_phrase'), () => {
+        if (!confirm(t('recovery_create_q'))) return;
+        window.nx.recoveryCreate().then((r) => {
+          if (!r || !r.ok) { toast(errText((r && r.error) || 'error')); return; }
+          showRecoveryResult(r.data || {});
+        }).catch(() => toast(errText('net')));
+      }));
+      body.appendChild(recCard);
+    }
+
     // Backup & Sign Out
     const bkpCard = el('div', 'nx-card');
     bkpCard.append(
@@ -2917,6 +3040,30 @@ function openSettingsPage() {
     }, true));
     body.appendChild(outCard);
     body.appendChild(el('div', 'ver-footer', `Nortix Talk+ v${(st && st.version) || '3.0.6'}`));
+  });
+}
+
+function showRecoveryResult(data) {
+  openModal((box, close) => {
+    box.appendChild(el('div', 'modal-title', data.phrase ? t('recovery_intro') : t('recovery_codes_warn')));
+    if (data.phrase) {
+      const pCard = el('div', 'phrase-card');
+      pCard.style.cssText = 'background:#10231b;border:1px solid #1f6b47;border-radius:14px;padding:16px;color:#eafff2;font-size:18px;line-height:1.7;font-weight:700;word-spacing:6px;user-select:all;margin-bottom:12px;';
+      pCard.textContent = data.phrase;
+      box.appendChild(pCard);
+    }
+    if (Array.isArray(data.codes) && data.codes.length) {
+      box.appendChild(el('p', 'muted small', t('recovery_codes_warn')));
+      const cCard = el('div', 'phrase-card');
+      cCard.style.cssText = 'background:#10231b;border:1px solid #1f6b47;border-radius:14px;padding:14px;color:#eafff2;font-size:16px;line-height:1.8;margin-bottom:12px;';
+      for (const c of data.codes) cCard.appendChild(el('div', null, c));
+      box.appendChild(cCard);
+    }
+    const acts = el('div', 'modal-actions');
+    const ok = el('button', 'modal-act-btn', t('ok'));
+    ok.addEventListener('click', close);
+    acts.appendChild(ok);
+    box.appendChild(acts);
   });
 }
 
@@ -2980,6 +3127,19 @@ function openMeshPage() {
     card.appendChild(el('p', null, st.lanConnected ? t('lan_active_desc') : t('lan_scan_desc')));
     card.appendChild(el('p', 'muted small', t('lan_note')));
     body.appendChild(card);
+
+    const relCard = el('div', 'nx-card');
+    const rel = !!(st.settings && st.settings.mesh_relay);
+    const relRow = el('div', 'nx-switch-row');
+    relRow.append(el('span', null, t('mesh_relay')), el('span', 'nx-switch' + (rel ? ' on' : '')));
+    relRow.addEventListener('click', async () => {
+      await window.nx.setSettings({ mesh_relay: !rel });
+      if (st.settings) st.settings.mesh_relay = !rel;
+      openMeshPage();
+    });
+    relCard.appendChild(relRow);
+    relCard.appendChild(el('p', 'muted small', t('mesh_relay_desc')));
+    body.appendChild(relCard);
 
     const peers = (st && st.lanPeers) || [];
     if (peers.length > 0) {
@@ -3115,7 +3275,7 @@ function openPrivacyPage() {
     };
 
     addToggle(t('world_calls'), 'wcalls', true);
-    addToggle(t('world_relay'), 'wrelay', false);
+    addToggle(t('world_relay'), 'wrelay', true);
     addToggle(t('ls_title'), 'ls', true);
     addToggle(t('rr_title'), 'rr', true);
     addToggle(t('incog_title'), 'incog', true);
@@ -4163,17 +4323,7 @@ function playRingTone() {
   } catch (e) {}
 }
 
-const CALL_ICE_SERVERS = [
-  // Local TURN first: this machine relays its own calls (works without NAT hairpin).
-  { urls: 'turn:127.0.0.1:3478?transport=udp', username: 'lockq', credential: 'a44a56c537e3bfeb3e028b76' },
-  { urls: 'turn:127.0.0.1:3478?transport=tcp', username: 'lockq', credential: 'a44a56c537e3bfeb3e028b76' },
-  // Public TURN for remote peers (router must forward UDP/TCP 3478 + UDP 49152-65535 to this machine).
-  { urls: 'turn:217.196.165.51:3478?transport=udp', username: 'lockq', credential: 'a44a56c537e3bfeb3e028b76' },
-  { urls: 'turn:217.196.165.51:3478?transport=tcp', username: 'lockq', credential: 'a44a56c537e3bfeb3e028b76' },
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun.cloudflare.com:3478' },
-];
-
+// Call servers are loaded from the user's server.json (ice_servers) via the main process; no credentials are bundled in source.
 function tuneOpusSdp(sdp) {
   try {
     let opusPt = null;
@@ -4365,8 +4515,15 @@ async function startCall(peerId, isVideo = false) {
     });
 
     const useWorld = !!(st && st.serverConnected && (!st.settings || st.settings.wcalls !== false));
+    const relayOnly = !st.settings || st.settings.wrelay !== false;
+    let iceServers = [];
+    if (useWorld) {
+      const r = await window.nx.iceServers(relayOnly).catch(() => null);
+      if (r && r.ok && Array.isArray(r.data)) iceServers = r.data;
+    }
     const pc = new RTCPeerConnection({
-      iceServers: useWorld ? CALL_ICE_SERVERS : [],
+      iceServers,
+      iceTransportPolicy: useWorld && relayOnly ? 'relay' : 'all',
       iceCandidatePoolSize: 4,
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
@@ -4477,7 +4634,8 @@ async function startCall(peerId, isVideo = false) {
       }
     }, 45000);
   } catch (err) {
-    toast(t('call_media_err'));
+    console.error('call media error:', (err && err.name) || '?', (err && err.message) || err);
+    toast(t('call_media_err') + ' · ' + ((err && err.message) || ''));
     if (currentCall) endCall(false);
   }
 }
@@ -4607,8 +4765,15 @@ async function acceptIncomingCall() {
     }
 
     const useWorld = !!(st && st.serverConnected && (!st.settings || st.settings.wcalls !== false));
+    const relayOnly = !st.settings || st.settings.wrelay !== false;
+    let iceServers = [];
+    if (useWorld) {
+      const r = await window.nx.iceServers(relayOnly).catch(() => null);
+      if (r && r.ok && Array.isArray(r.data)) iceServers = r.data;
+    }
     const pc = new RTCPeerConnection({
-      iceServers: useWorld ? CALL_ICE_SERVERS : [],
+      iceServers,
+      iceTransportPolicy: useWorld && relayOnly ? 'relay' : 'all',
       iceCandidatePoolSize: 4,
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
@@ -4689,7 +4854,8 @@ async function acceptIncomingCall() {
     refreshDesktopCallCode();
     await window.nx.callSignal(currentCall.peer, { t: 'c_answer', sdp: tunedSdp });
   } catch (err) {
-    toast(t('call_media_err'));
+    console.error('call media error:', (err && err.name) || '?', (err && err.message) || err);
+    toast(t('call_media_err') + ' · ' + ((err && err.message) || ''));
     endCall(true);
   }
 }
@@ -4827,6 +4993,29 @@ if ($('#call-btn-spk')) $('#call-btn-spk').addEventListener('click', () => {
   toast(next === 'loud' ? '🔊 Динамік: Гучно' : (next === 'quiet' ? '🔉 Динамік: Тихо' : '🔇 Динамік: Вимкнено'));
 });
 
+if ($('#call-btn-screen')) $('#call-btn-screen').addEventListener('click', async () => {
+  if (!currentCall || !currentCall.pc) return;
+  const btn = $('#call-btn-screen');
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    const track = stream.getVideoTracks()[0];
+    if (!track) return;
+    const sender = currentCall.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+    if (sender) await sender.replaceTrack(track);
+    else currentCall.pc.addTrack(track, stream);
+    currentCall.screenTrack = track;
+    currentCall.sharing = true;
+    btn.classList.add('active');
+    track.onended = async () => {
+      currentCall.sharing = false;
+      btn.classList.remove('active');
+      const camTrack = currentCall.localStream && currentCall.localStream.getVideoTracks()[0];
+      const s2 = currentCall.pc && currentCall.pc.getSenders().find((x) => x.track && x.track.kind === 'video');
+      if (camTrack && s2) { try { await s2.replaceTrack(camTrack); } catch (e) {} }
+    };
+  } catch (e) { toast(t('call_media_err')); }
+});
+
 if ($('#call-btn-flip')) $('#call-btn-flip').addEventListener('click', async () => {
   if (!currentCall || !currentCall.localStream) return;
   try {
@@ -4900,12 +5089,20 @@ function extractSdpFp(sdp) {
   }
   return '';
 }
-async function deriveDesktopCallCode(sdpA, sdpB) {
+async function deriveDesktopCallCode(sdpA, sdpB, spA, spB) {
   const fpA = extractSdpFp(sdpA), fpB = extractSdpFp(sdpB);
   if (!fpA || !fpB) return null;
-  const lo = fpA <= fpB ? fpA : fpB;
-  const hi = fpA <= fpB ? fpB : fpA;
-  const seed = `nortix-call-sas-v1|${lo}|${hi}`;
+  const loFp = fpA <= fpB ? fpA : fpB;
+  const hiFp = fpA <= fpB ? fpB : fpA;
+  // Signal-style SAS: bound to the long-term identity keys AND the DTLS-SRTP media fingerprints.
+  let seed;
+  if (spA && spB) {
+    const loSp = spA <= spB ? spA : spB;
+    const hiSp = spA <= spB ? spB : spA;
+    seed = `nortix-call-sas-v2|${loSp}|${hiSp}|${loFp}|${hiFp}`;
+  } else {
+    seed = `nortix-call-sas-v1|${loFp}|${hiFp}`;
+  }
   const enc = new TextEncoder();
   const pool = new Uint8Array(96);
   for (let c = 0; c < 3; c++) {
@@ -4928,7 +5125,9 @@ function formatCallCode75(code) {
 }
 async function refreshDesktopCallCode() {
   if (!currentCall) return;
-  const code = await deriveDesktopCallCode(currentCall.localSdp, currentCall.remoteSdp);
+  const mySp = (st && st.account && st.account.sp) || '';
+  const peerSp = ((st && st.contacts || []).find((c) => c.id === currentCall.peer) || {}).sp || '';
+  const code = await deriveDesktopCallCode(currentCall.localSdp, currentCall.remoteSdp, mySp, peerSp);
   if (!currentCall) return;
   currentCall.callCode = code;
   const el = document.getElementById('call-enc-live-code');

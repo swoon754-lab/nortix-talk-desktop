@@ -1,6 +1,6 @@
 'use strict';
 /** Electron main process: window, encrypted local store, the Engine (protocol) and the IPC bridge to the UI. */
-const { app, BrowserWindow, ipcMain, Notification, safeStorage, shell, Menu, dialog, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, Notification, safeStorage, shell, Menu, dialog, clipboard, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -241,6 +241,7 @@ function snapshot() {
 
   const contacts = Object.values(d.contacts || {}).map((c) => ({
     id: c.id,
+    sp: c.sp || '',
     name: c.customName || c.name || c.id.slice(0, 8),
     bio: c.bio || '',
     paired: !!c.paired,
@@ -265,6 +266,7 @@ function snapshot() {
       id: d.account.id,
       name: d.account.name || '',
       email: d.account.email || '',
+      sp: e ? (e.accountSp(d.account.id) || '') : '',
       bio: (d.settings && d.settings.bio) || '',
       verified: isVerified(d.account.id),
       hasAvatar: store.hasAvatar('self'),
@@ -349,7 +351,13 @@ const wrap = (fn) => async (_e, ...a) => { try { return { ok: true, data: await 
 function ipc() {
   ipcMain.handle('state', wrap(() => snapshot()));
   // sign-in, one call per screen: e-mail -> password -> first code -> account -> final code -> main
-  ipcMain.handle('login:email', wrap((email) => { if (!Engine.validEmail(email)) { const e = new Error('email'); e.code = 'email'; throw e; } return String(email).trim().toLowerCase(); }));
+  ipcMain.handle('login:email', wrap((email) => engine.loginInfo(String(email || ''))));
+  ipcMain.handle('login:recovery', wrap((email, phrase) => engine.recoveryLogin(String(email || ''), String(phrase || ''))));
+  ipcMain.handle('login:recoveryCode', wrap((code) => engine.recoveryCode(String(code || ''))));
+  ipcMain.handle('login:newInit', wrap((email, name) => engine.newAccountInit(String(email || ''), String(name || ''))));
+  ipcMain.handle('login:newSend', wrap(() => engine.newAccountSend()));
+  ipcMain.handle('login:newCode', wrap(async (code) => { const r = await engine.newAccountCode2(String(code || '')); pushState(); return r; }));
+  ipcMain.handle('recovery:create', wrap(() => engine.createRecovery()));
   ipcMain.handle('login:password', wrap((email, pw) => {
     if (typeof email !== 'string' || typeof pw !== 'string') throw new Error('bad');
     return engine.loginPassword(email, pw);
@@ -978,6 +986,15 @@ function ipc() {
   }));
 
   // settings & appearance & devices & backup & lock
+  ipcMain.handle('ice:servers', wrap((relayOnly) => {
+    const c = serverConfig();
+    const list = Array.isArray(c.ice_servers) ? c.ice_servers : [];
+    const out = list.filter((x) => x && typeof x.urls === 'string' && /^(stun|stuns|turn|turns):/i.test(x.urls));
+    const relay = relayOnly !== false;
+    const turnOnly = out.filter((x) => /^turns?:/i.test(x.urls));
+    if (relay) return turnOnly;
+    return out.concat([{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }]);
+  }));
   ipcMain.handle('settings:set', wrap((patch) => {
     if (!patch || typeof patch !== 'object') return false;
     const oldFind = store.d.settings.find_mode || 'all';
@@ -1144,6 +1161,11 @@ function createWindow() {
   });
   win.webContents.session.setPermissionCheckHandler((_wc, perm) => {
     return ['media', 'microphone', 'camera', 'notifications'].includes(perm);
+  });
+  win.webContents.session.setDisplayMediaRequestHandler((_wc, _req, cb) => {
+    desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })
+      .then((srcs) => { cb(srcs && srcs.length ? { video: srcs[0] } : {}); })
+      .catch(() => cb({}));
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
